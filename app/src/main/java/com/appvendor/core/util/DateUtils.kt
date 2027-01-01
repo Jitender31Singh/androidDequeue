@@ -39,4 +39,27 @@ object DateUtils {
             "--:--"
         }
     }
+
+    fun waitingMinutes(isoString: String, nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isoString.isBlank()) return 0L
+        return try {
+            val formats = listOf(
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS",
+                "yyyy-MM-dd'T'HH:mm:ss"
+            )
+            var parsed: Date? = null
+            for (pattern in formats) {
+                val p = SimpleDateFormat(pattern, Locale.getDefault()).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                parsed = runCatching { p.parse(isoString) }.getOrNull()
+                if (parsed != null) break
+            }
+            if (parsed != null) ((nowMillis - parsed.time) / 60_000L).coerceAtLeast(0L) else 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
 }

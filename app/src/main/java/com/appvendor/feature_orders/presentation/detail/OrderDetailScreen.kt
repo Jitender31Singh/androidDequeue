@@ -21,13 +21,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.appvendor.core.ui.components.CustomStatusBadge
 import com.appvendor.core.ui.components.OrderStatusBadge
 import com.appvendor.core.util.DateUtils
 import com.appvendor.feature_orders.domain.model.Order
 import com.appvendor.feature_orders.domain.model.OrderItem
 import com.appvendor.feature_orders.domain.model.OrderStatus
 import com.appvendor.feature_orders.presentation.util.InvoicePrinter
+import com.appvendor.feature_workflow.domain.model.WorkflowMode
+import com.appvendor.feature_workflow.domain.model.WorkflowStatus
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,6 +43,7 @@ fun OrderDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isCustom = state.workflowMode == WorkflowMode.CUSTOM
 
     LaunchedEffect(state.successMessage) {
         if (state.successMessage != null) {
@@ -65,7 +70,7 @@ fun OrderDetailScreen(
     }
 
     Scaffold(
-        containerColor = Color(0xFFF8FAFC), // Light slate background
+        containerColor = Color(0xFFF8FAFC),
         topBar = {
             TopAppBar(
                 title = {
@@ -80,9 +85,7 @@ fun OrderDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color(0xFF0F172A))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFFFFFFFF)
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFFFFFFF))
             )
         },
         bottomBar = {
@@ -92,7 +95,10 @@ fun OrderDetailScreen(
                     isUpdating = state.isUpdating,
                     userPermissions = state.userPermissions,
                     userRoles = state.userRoles,
+                    isCustomMode = isCustom,
+                    workflowStatuses = state.workflowStatuses,
                     onAdvance = { viewModel.advanceStatus() },
+                    onAdvanceCustom = { nextId -> viewModel.advanceCustomStatus(nextId) },
                     onCancel = { viewModel.cancelOrder() },
                     onGenerateBill = {
                         viewModel.generateBill(order)
@@ -119,7 +125,11 @@ fun OrderDetailScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 state.order != null -> {
-                    OrderDetailContent(order = state.order!!, userRoles = state.userRoles)
+                    OrderDetailContent(
+                        order = state.order!!,
+                        userRoles = state.userRoles,
+                        isCustomMode = isCustom
+                    )
                 }
                 state.error != null -> {
                     Text(
@@ -144,7 +154,7 @@ fun OrderDetailScreen(
 }
 
 @Composable
-private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
+private fun OrderDetailContent(order: Order, userRoles: Set<String>, isCustomMode: Boolean) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -172,20 +182,24 @@ private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF0F172A)
                         )
-                        OrderStatusBadge(status = order.status)
+                        // Show custom badge in CUSTOM mode, default badge in DEFAULT mode
+                        if (isCustomMode && order.customStatusLabel != null && order.customStatusColor != null) {
+                            CustomStatusBadge(
+                                label = order.customStatusLabel,
+                                color = order.customStatusColor
+                            )
+                        } else {
+                            OrderStatusBadge(status = order.status)
+                        }
                     }
-                    
+
                     Spacer(modifier = Modifier.height(12.dp))
-                    
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Placed At",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF64748B)
-                        )
+                        Text(text = "Placed At", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF64748B))
                         Text(
                             text = DateUtils.formatToIstReadableTime(order.createdAt),
                             style = MaterialTheme.typography.bodyMedium,
@@ -193,21 +207,16 @@ private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
                             color = Color(0xFF0F172A)
                         )
                     }
-                    
+
                     val canSeePrice = !userRoles.contains("ROLE_VENDOR_KITCHEN")
-                    
+
                     if (canSeePrice) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Grand Total",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF64748B)
-                            )
+                            Text(text = "Grand Total", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF64748B))
                             Text(
                                 text = "₹${String.format(Locale.US, "%.2f", order.totalAmount)}",
                                 style = MaterialTheme.typography.titleMedium,
@@ -228,26 +237,12 @@ private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
                                 .padding(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.Top) {
-                                Icon(
-                                    Icons.Default.EditNote,
-                                    contentDescription = "Note",
-                                    tint = Color(0xFFD97706),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Icon(Icons.Default.EditNote, contentDescription = "Note", tint = Color(0xFFD97706), modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text(
-                                        text = "Customer Note",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFD97706)
-                                    )
+                                    Text(text = "Customer Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFFD97706))
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = order.customerNote,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFF92400E)
-                                    )
+                                    Text(text = order.customerNote, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF92400E))
                                 }
                             }
                         }
@@ -268,29 +263,11 @@ private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Additional Details",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF475569)
-                                )
-                                
+                                Text(text = "Additional Details", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
                                 combinedFields.forEach { (key, value) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = key,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Color(0xFF64748B)
-                                        )
-                                        Text(
-                                            text = value,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color(0xFF0F172A)
-                                        )
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(text = key, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF64748B))
+                                        Text(text = value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
                                     }
                                 }
                             }
@@ -318,15 +295,11 @@ private fun OrderDetailContent(order: Order, userRoles: Set<String>) {
                         color = Color(0xFF0F172A),
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
-                    
                     val canSeePrice = !userRoles.contains("ROLE_VENDOR_KITCHEN")
                     order.items.forEachIndexed { index, item ->
                         OrderItemRow(item = item, canSeePrice = canSeePrice)
                         if (index < order.items.size - 1) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 12.dp),
-                                color = Color(0xFFF1F5F9)
-                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFFF1F5F9))
                         }
                     }
                 }
@@ -343,7 +316,6 @@ private fun OrderItemRow(item: OrderItem, canSeePrice: Boolean) {
         verticalAlignment = Alignment.Top
     ) {
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Top) {
-            // Quantity Pill
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -351,54 +323,24 @@ private fun OrderItemRow(item: OrderItem, canSeePrice: Boolean) {
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "${item.quantity}x",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF475569)
-                )
+                Text(text = "${item.quantity}x", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
             }
-            
             Spacer(modifier = Modifier.width(12.dp))
-            
             Column {
-                Text(
-                    text = item.menuItemName,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF0F172A)
-                )
-                
+                Text(text = item.menuItemName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A))
                 if (item.selectedCustomizations.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     val custString = item.selectedCustomizations.flatMap { it.selectedOptions }.joinToString(", ") { it.name }
-                    Text(
-                        text = "+ $custString",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        color = Color(0xFF64748B)
-                    )
+                    Text(text = "+ $custString", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Color(0xFF64748B))
                 }
-                
                 if (!item.specialInstructions.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "• ${item.specialInstructions}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        color = Color(0xFF64748B),
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                    )
+                    Text(text = "• ${item.specialInstructions}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Color(0xFF64748B), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                 }
             }
         }
-        
         if (canSeePrice) {
-            Text(
-                text = "₹${String.format(Locale.US, "%.2f", item.totalPrice)}",
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF0F172A),
-                modifier = Modifier.padding(start = 12.dp)
-            )
+            Text(text = "₹${String.format(Locale.US, "%.2f", item.totalPrice)}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), modifier = Modifier.padding(start = 12.dp))
         }
     }
 }
@@ -409,15 +351,15 @@ private fun OrderBottomBar(
     isUpdating: Boolean,
     userPermissions: Set<String>,
     userRoles: Set<String>,
+    isCustomMode: Boolean,
+    workflowStatuses: List<WorkflowStatus>,
     onAdvance: () -> Unit,
+    onAdvanceCustom: (String) -> Unit,
     onCancel: () -> Unit,
     onGenerateBill: () -> Unit
 ) {
-    val canSeeBill = !userRoles.contains("ROLE_VENDOR_KITCHEN") && 
-                     (order.status == OrderStatus.READY || order.status == OrderStatus.COMPLETED)
-    
-    val primaryColor = Color(0xFF5E35B1) // Deep Violet
-    
+    val primaryColor = Color(0xFF5E35B1)
+
     Surface(
         color = Color(0xFFFFFFFF),
         shadowElevation = 8.dp,
@@ -429,100 +371,134 @@ private fun OrderBottomBar(
                 .navigationBarsPadding()
                 .padding(16.dp)
         ) {
-            when (order.status) {
-                OrderStatus.PENDING -> {
-                    if (userPermissions.contains("order.accept")) {
-                        Button(
-                            onClick = onAdvance,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            enabled = !isUpdating,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                        ) {
-                            if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Text("Accept Order", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (isCustomMode) {
+                // CUSTOM mode: derive actions from allowedNextStatusIds
+                val currentStatus = workflowStatuses.find { it.id == order.customStatusId }
+                if (currentStatus != null && !currentStatus.terminal) {
+                    val nextStatuses = workflowStatuses.filter {
+                        it.id in currentStatus.allowedNextStatusIds && it.id != "cancelled"
+                    }
+                    val hasStatusPermission = userPermissions.contains("order.status") || 
+                            userPermissions.contains("order.accept") ||
+                            userPermissions.contains("order.prepare") ||
+                            userPermissions.contains("order.ready") ||
+                            userPermissions.contains("order.complete")
+
+                    if (nextStatuses.isNotEmpty() && hasStatusPermission) {
+                        nextStatuses.forEach { nextStatus ->
+                            val btnColor = runCatching {
+                                Color(nextStatus.color.toColorInt())
+                            }.getOrDefault(primaryColor)
+                            Button(
+                                onClick = { onAdvanceCustom(nextStatus.id) },
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                enabled = !isUpdating,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = btnColor)
+                            ) {
+                                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("→ ${nextStatus.label}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
-                    if (userPermissions.contains("order.cancel")) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    if (currentStatus.cancellable && userPermissions.contains("order.cancel")) {
                         OutlinedButton(
                             onClick = onCancel,
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                             enabled = !isUpdating,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)) // Red
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626))
                         ) {
                             Text("Decline / Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-                OrderStatus.ACCEPTED -> {
-                    if (userPermissions.contains("order.prepare")) {
-                        Button(
-                            onClick = onAdvance,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            enabled = !isUpdating,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                        ) {
-                            if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Text("Start Preparing", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
+                // Terminal custom status — show bill for completed-like statuses
+                val systemBucket = currentStatus?.systemBucket
+                val canSeeBill = !userRoles.contains("ROLE_VENDOR_KITCHEN") &&
+                        (systemBucket == "COMPLETED" || systemBucket == "CANCELLED")
+                if (canSeeBill) {
+                    OutlinedButton(
+                        onClick = onGenerateBill,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)
+                    ) {
+                        Text("Print Receipt / Generate Bill", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                OrderStatus.PREPARING -> {
-                    if (userPermissions.contains("order.ready")) {
-                        Button(
-                            onClick = onAdvance,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            enabled = !isUpdating,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                        ) {
-                            if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Text("Mark as Ready", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            } else {
+                // DEFAULT mode (unchanged logic)
+                val canSeeBill = !userRoles.contains("ROLE_VENDOR_KITCHEN") &&
+                        (order.status == OrderStatus.READY || order.status == OrderStatus.COMPLETED)
+
+                when (order.status) {
+                    OrderStatus.PENDING -> {
+                        if (userPermissions.contains("order.accept")) {
+                            Button(
+                                onClick = onAdvance,
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                enabled = !isUpdating,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                            ) {
+                                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("Accept Order", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (userPermissions.contains("order.cancel")) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onCancel,
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                enabled = !isUpdating,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626))
+                            ) {
+                                Text("Decline / Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                }
-                OrderStatus.READY -> {
-                    if (userPermissions.contains("order.complete")) {
-                        Button(
-                            onClick = onAdvance,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            enabled = !isUpdating,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                        ) {
-                            if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Text("Mark Completed", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    OrderStatus.ACCEPTED -> {
+                        if (userPermissions.contains("order.prepare")) {
+                            Button(onClick = onAdvance, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !isUpdating, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = primaryColor)) {
+                                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("Start Preparing", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                    if (canSeeBill) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onGenerateBill,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)
-                        ) {
-                            Text("Generate Bill", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    OrderStatus.PREPARING -> {
+                        if (userPermissions.contains("order.ready")) {
+                            Button(onClick = onAdvance, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !isUpdating, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = primaryColor)) {
+                                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("Mark as Ready", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                }
-                OrderStatus.COMPLETED -> {
-                    if (canSeeBill) {
-                        OutlinedButton(
-                            onClick = onGenerateBill,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)
-                        ) {
-                            Text("Print Receipt / Generate Bill", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    OrderStatus.READY -> {
+                        if (userPermissions.contains("order.complete")) {
+                            Button(onClick = onAdvance, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !isUpdating, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = primaryColor)) {
+                                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("Mark Completed", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (canSeeBill) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(onClick = onGenerateBill, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)) {
+                                Text("Generate Bill", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                }
-                OrderStatus.CANCELLED -> {
-                    // No actions for cancelled orders
+                    OrderStatus.COMPLETED -> {
+                        if (canSeeBill) {
+                            OutlinedButton(onClick = onGenerateBill, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)) {
+                                Text("Print Receipt / Generate Bill", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    OrderStatus.CANCELLED -> { /* No actions */ }
+                    OrderStatus.IN_PROGRESS -> { /* Handled by CUSTOM mode */ }
                 }
             }
         }

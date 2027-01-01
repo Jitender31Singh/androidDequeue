@@ -16,6 +16,12 @@ interface AuthApiService {
     @POST("api/v1/auth/refresh")
     suspend fun refreshToken(@Body request: RefreshTokenRequest): ApiResponse<AuthData>
 
+    @POST("api/v1/auth/logout")
+    suspend fun logout(@Body request: RefreshTokenRequest): ApiResponse<Unit>
+
+    @retrofit2.http.GET("api/v1/auth/me")
+    suspend fun getMe(): ApiResponse<UserDto>
+
     @retrofit2.http.GET("api/v1/auth/me/permissions")
     suspend fun getPermissions(): ApiResponse<PermissionsResponseData>
 

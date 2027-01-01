@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.appvendor.feature_auth.domain.model.AppRolePolicy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +53,7 @@ fun AppTopBar(
             )
         },
         navigationIcon = {
-            if (!userRoles.contains("ROLE_VENDOR_KITCHEN") && !userRoles.contains("ROLE_VENDOR_COUNTER")) {
+            if (!AppRolePolicy.isKitchen(userRoles)) {
                 IconButton(onClick = onMenuClick) {
                     Icon(
                         imageVector = Icons.Default.Menu,
@@ -62,7 +63,7 @@ fun AppTopBar(
             }
         },
         actions = {
-            if (!userRoles.contains("ROLE_VENDOR_KITCHEN")) {
+            if (!AppRolePolicy.isKitchen(userRoles)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(end = 8.dp)
@@ -73,7 +74,7 @@ fun AppTopBar(
                     )
                     
                     Text(
-                        text = if (isBusinessActive) "Open" else "Closed",
+                        text = if (isBusinessActive) "Open" else "Paused",
                         color = statusColor,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
@@ -93,15 +94,13 @@ fun AppTopBar(
                     )
                 }
             }
-            
-            if (userRoles.contains("ROLE_VENDOR_KITCHEN") || userRoles.contains("ROLE_VENDOR_COUNTER")) {
-                IconButton(onClick = onLogoutClick) {
-                    Icon(
-                        imageVector = Icons.Outlined.Logout,
-                        contentDescription = "Logout",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
+
+            IconButton(onClick = onLogoutClick) {
+                Icon(
+                    imageVector = Icons.Outlined.Logout,
+                    contentDescription = "Logout",
+                    tint = MaterialTheme.colorScheme.error
+                )
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(

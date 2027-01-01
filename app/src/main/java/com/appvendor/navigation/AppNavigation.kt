@@ -24,20 +24,33 @@ import com.appvendor.main.MainScreen
 fun AppNavigation(navController: NavHostController) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val userPreferences = remember { UserPreferences(context.dataStore) }
-    val token by userPreferences.userToken.collectAsState(initial = null)
+    val tokenState = userPreferences.userToken.collectAsState(initial = "LOADING")
+    val token = tokenState.value
     
-    var isReady by remember { mutableStateOf(false) }
-    
-    LaunchedEffect(token) {
-        // Simple delay to ensure we've read from datastore
-        isReady = true
+    if (token == "LOADING") {
+        return
     }
     
-    if (!isReady) return
+    val startDestination = remember {
+        if (token.isNullOrEmpty()) (Routes.SignIn::class.qualifiedName ?: "sign_in") else (Routes.Dashboard::class.qualifiedName ?: "dashboard")
+    }
+
+    LaunchedEffect(token) {
+        if (token.isNullOrEmpty()) {
+            val currentRoute = navController.currentBackStackEntry?.destination?.route
+            if (currentRoute != null && 
+                currentRoute != (Routes.SignIn::class.qualifiedName ?: "sign_in") && 
+                currentRoute != (Routes.SignUp::class.qualifiedName ?: "sign_up")) {
+                navController.navigate(Routes.SignIn::class.qualifiedName ?: "sign_in") {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                }
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
-        startDestination = if (token.isNullOrEmpty()) (Routes.SignIn::class.qualifiedName ?: "sign_in") else (Routes.Dashboard::class.qualifiedName ?: "dashboard")
+        startDestination = startDestination
     ) {
 
         // ── Sign In ───────────────────────────────────────────────────────────

@@ -2,11 +2,11 @@ package com.appvendor.feature_dashboard.data.remote
 
 import com.appvendor.core.network.ApiResponse
 import retrofit2.http.Body
-import retrofit2.http.PATCH
+import retrofit2.http.PUT
 
 data class UpdateShopStatusRequest(val status: String)
 
 interface VendorApiService {
-    @PATCH("api/v1/vendors/me/status")
+    @PUT("api/v1/vendors/status")
     suspend fun updateStatus(@Body request: UpdateShopStatusRequest): ApiResponse<Any>
 }

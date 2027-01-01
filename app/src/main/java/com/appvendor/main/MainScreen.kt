@@ -38,7 +38,7 @@ fun MainScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !state.userRoles.contains("ROLE_VENDOR_KITCHEN") && !state.userRoles.contains("ROLE_VENDOR_COUNTER"),
+        gesturesEnabled = !com.appvendor.feature_auth.domain.model.AppRolePolicy.isKitchen(state.userRoles),
         drawerContent = {
             AppDrawer(
                 shopName = state.shopName,
@@ -47,6 +47,7 @@ fun MainScreen(
                 currentRoute = currentRoute,
                 userPermissions = state.userPermissions,
                 userRoles = state.userRoles,
+                tableConfigEnabled = state.tableConfigEnabled,
                 onNavigateToRoute = { route ->
                     scope.launch { drawerState.close() }
                     nestedNavController.navigate(route) {
@@ -60,9 +61,6 @@ fun MainScreen(
                 onLogoutClick = {
                     scope.launch { drawerState.close() }
                     viewModel.logout()
-                    mainNavController.navigate(Routes.SignIn::class.qualifiedName ?: "sign_in") {
-                        popUpTo(0)
-                    }
                 }
             )
         },
@@ -78,9 +76,6 @@ fun MainScreen(
                     onToggleActive = viewModel::toggleBusinessActive,
                     onLogoutClick = {
                         viewModel.logout()
-                        mainNavController.navigate(Routes.SignIn::class.qualifiedName ?: "sign_in") {
-                            popUpTo(0)
-                        }
                     }
                 )
             },
@@ -88,6 +83,8 @@ fun MainScreen(
                 com.appvendor.main.components.CardNavigationBar(
                     currentRoute = currentRoute,
                     userPermissions = state.userPermissions,
+                    userRoles = state.userRoles,
+                    tableConfigEnabled = state.tableConfigEnabled,
                     onNavigate = { route ->
                         nestedNavController.navigate(route) {
                             popUpTo(nestedNavController.graph.startDestinationId) {
@@ -131,6 +128,44 @@ fun MainScreen(
                         }
                     )
                 }
+                composable(Routes.Tables::class.qualifiedName ?: "tables") {
+                    val vm: com.appvendor.feature_tables.presentation.TablesViewModel = hiltViewModel()
+                    com.appvendor.feature_tables.presentation.TablesScreen(
+                        viewModel = vm,
+                        onCreateOrderForTable = { tableId, tableNumber ->
+                            nestedNavController.navigate("pos?tableId=$tableId&tableNumber=$tableNumber")
+                        },
+                        onOrderClick = { orderId ->
+                            nestedNavController.navigate("order_detail/$orderId")
+                        }
+                    )
+                }
+                composable(
+                    route = "pos?tableId={tableId}&tableNumber={tableNumber}",
+                    arguments = listOf(
+                        androidx.navigation.navArgument("tableId") {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        androidx.navigation.navArgument("tableNumber") {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) {
+                    val vm: com.appvendor.feature_pos.presentation.PosViewModel = hiltViewModel()
+                    com.appvendor.feature_pos.presentation.PosScreen(
+                        viewModel = vm,
+                        onOrderCreated = {
+                            nestedNavController.navigate(Routes.Orders::class.qualifiedName ?: "orders") {
+                                popUpTo(nestedNavController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
                 composable(
                     route = "order_detail/{orderId}",
                     deepLinks = listOf(androidx.navigation.navDeepLink { uriPattern = "appvendor://order_detail/{orderId}" })
@@ -139,58 +174,6 @@ fun MainScreen(
                     com.appvendor.feature_orders.presentation.detail.OrderDetailScreen(
                         viewModel = vm,
                         onBack = { nestedNavController.popBackStack() }
-                    )
-                }
-                composable(Routes.Categories::class.qualifiedName ?: "categories") {
-                    val vm: com.appvendor.feature_categories.presentation.CategoriesViewModel = hiltViewModel()
-                    com.appvendor.feature_categories.presentation.CategoriesScreen(viewModel = vm)
-                }
-                composable(Routes.Customizations::class.qualifiedName ?: "customizations") {
-                    val vm: com.appvendor.feature_customizations.presentation.CustomizationsViewModel = hiltViewModel()
-                    com.appvendor.feature_customizations.presentation.CustomizationsScreen(viewModel = vm)
-                }
-                composable(Routes.MenuItems::class.qualifiedName ?: "menu_items") {
-                    val vm: com.appvendor.feature_menu_items.presentation.MenuItemsViewModel = hiltViewModel()
-                    com.appvendor.feature_menu_items.presentation.MenuItemsScreen(
-                        viewModel = vm,
-                        onImportMenuClick = { nestedNavController.navigate(Routes.ImportMenu::class.qualifiedName ?: "import_menu") }
-                    )
-                }
-                composable(Routes.Departments::class.qualifiedName ?: "departments") {
-                    val vm: com.appvendor.feature_departments.presentation.DepartmentsViewModel = hiltViewModel()
-                    com.appvendor.feature_departments.presentation.DepartmentsScreen(viewModel = vm)
-                }
-                composable(Routes.Staff::class.qualifiedName ?: "staff") {
-                    val vm: com.appvendor.feature_staff.presentation.StaffViewModel = hiltViewModel()
-                    com.appvendor.feature_staff.presentation.StaffScreen(viewModel = vm)
-                }
-                composable(Routes.Reports::class.qualifiedName ?: "reports") {
-                    val vm: com.appvendor.feature_reports.presentation.ReportsViewModel = hiltViewModel()
-                    com.appvendor.feature_reports.presentation.ReportsScreen(viewModel = vm)
-                }
-                composable(Routes.ShopProfile::class.qualifiedName ?: "shop_profile") {
-                    val vm: com.appvendor.feature_shop_profile.presentation.ShopProfileViewModel = hiltViewModel()
-                    com.appvendor.feature_shop_profile.presentation.ShopProfileScreen(viewModel = vm)
-                }
-                composable(Routes.Settings::class.qualifiedName ?: "settings") {
-                    val vm: com.appvendor.feature_settings.presentation.SettingsViewModel = hiltViewModel()
-                    com.appvendor.feature_settings.presentation.SettingsScreen(viewModel = vm)
-                }
-                composable(Routes.ListItems::class.qualifiedName ?: "list_items") {
-                    // ListItemsScreen()
-                }
-                composable(Routes.Geofence::class.qualifiedName ?: "geofence") {
-                    val vm: com.appvendor.feature_geofence.presentation.GeofenceViewModel = hiltViewModel()
-                    com.appvendor.feature_geofence.presentation.GeofenceScreen(viewModel = vm)
-                }
-                composable(Routes.QrCode::class.qualifiedName ?: "qr_code") {
-                    if (state.userPermissions.contains("qr.view")) {
-                        com.appvendor.feature_qr.presentation.QrScreen()
-                    }
-                }
-                composable(Routes.ImportMenu::class.qualifiedName ?: "import_menu") {
-                    com.appvendor.feature_menu_items.presentation.import_menu.MenuImportFlow(
-                        onNavigateBack = { nestedNavController.popBackStack() }
                     )
                 }
             }

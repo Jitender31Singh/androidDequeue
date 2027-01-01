@@ -16,20 +16,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.RestaurantMenu
-import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Store
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.TableRestaurant
+import com.appvendor.feature_auth.domain.model.AppRolePolicy
 import androidx.compose.material3.Divider
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +54,7 @@ fun AppDrawer(
     currentRoute: String,
     userPermissions: Set<String>,
     userRoles: Set<String> = emptySet(),
+    tableConfigEnabled: Boolean = false,
     onNavigateToRoute: (String) -> Unit,
     onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -117,87 +110,41 @@ fun AppDrawer(
             }
         }
         
-        if (userRoles.contains("ROLE_VENDOR_ADMIN") || userRoles.contains("ROLE_VENDOR_MANAGER")) {
-            com.appvendor.main.components.CardNavigationBar(
-                currentRoute = currentRoute,
-                userPermissions = userPermissions,
-                onNavigate = onNavigateToRoute,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-        
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Navigation Items
+            // Operational Navigation Items (Waiter / Counter / Kitchen)
+            DrawerItem(
+                icon = Icons.Outlined.Dashboard,
+                label = "Dashboard",
+                isSelected = currentRoute == Routes.Dashboard::class.qualifiedName,
+                onClick = { onNavigateToRoute(Routes.Dashboard::class.qualifiedName ?: "") }
+            )
             if (userPermissions.contains("order.view")) {
                 DrawerItem(
-                    icon = Icons.Outlined.ReceiptLong,
+                    icon = Icons.AutoMirrored.Outlined.ReceiptLong,
                     label = "Orders",
                     isSelected = currentRoute == Routes.Orders::class.qualifiedName,
                     onClick = { onNavigateToRoute(Routes.Orders::class.qualifiedName ?: "") }
                 )
             }
-            if (userPermissions.contains("menu.view")) {
+            if (tableConfigEnabled && !AppRolePolicy.isKitchen(userRoles)) {
                 DrawerItem(
-                    icon = Icons.Outlined.Category,
-                    label = "Categories",
-                    isSelected = currentRoute == Routes.Categories::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Categories::class.qualifiedName ?: "") }
-                )
-                DrawerItem(
-                    icon = Icons.Outlined.Tune,
-                    label = "Customizations",
-                    isSelected = currentRoute == Routes.Customizations::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Customizations::class.qualifiedName ?: "") }
-                )
-                DrawerItem(
-                    icon = Icons.Outlined.RestaurantMenu,
-                    label = "Menu Items",
-                    isSelected = currentRoute == Routes.MenuItems::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.MenuItems::class.qualifiedName ?: "") }
+                    icon = Icons.Outlined.TableRestaurant,
+                    label = "Tables & Floor",
+                    isSelected = currentRoute == Routes.Tables::class.qualifiedName,
+                    onClick = { onNavigateToRoute(Routes.Tables::class.qualifiedName ?: "") }
                 )
             }
-            if (userPermissions.contains("staff.view")) {
+            if (AppRolePolicy.canCreateOrder(userRoles)) {
                 DrawerItem(
-                    icon = Icons.Outlined.Business,
-                    label = "Departments",
-                    isSelected = currentRoute == Routes.Departments::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Departments::class.qualifiedName ?: "") }
-                )
-                DrawerItem(
-                    icon = Icons.Outlined.People,
-                    label = "Staff",
-                    isSelected = currentRoute == Routes.Staff::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Staff::class.qualifiedName ?: "") }
-                )
-            }
-            if (userPermissions.contains("report.view")) {
-                DrawerItem(
-                    icon = Icons.Outlined.BarChart,
-                    label = "Reports",
-                    isSelected = currentRoute == Routes.Reports::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Reports::class.qualifiedName ?: "") }
-                )
-            }
-            if (userPermissions.contains("menu.view")) {
-                DrawerItem(
-                    icon = Icons.Outlined.LocationOn,
-                    label = "Geofence",
-                    isSelected = currentRoute == Routes.Geofence::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.Geofence::class.qualifiedName ?: "") }
-                )
-            }
-            if (userPermissions.contains("qr.view")) {
-                DrawerItem(
-                    icon = Icons.Outlined.QrCode2,
-                    label = "QR Code",
-                    isSelected = currentRoute == Routes.QrCode::class.qualifiedName,
-                    onClick = { onNavigateToRoute(Routes.QrCode::class.qualifiedName ?: "") }
+                    icon = Icons.Outlined.AddShoppingCart,
+                    label = "New POS Order",
+                    isSelected = currentRoute.startsWith("pos"),
+                    onClick = { onNavigateToRoute("pos") }
                 )
             }
         }
         
-        Divider(
+        HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
             thickness = 1.dp
@@ -205,7 +152,7 @@ fun AppDrawer(
         
         // Logout
         DrawerItem(
-            icon = Icons.Outlined.Logout,
+            icon = Icons.AutoMirrored.Outlined.Logout,
             label = "Logout",
             isSelected = false,
             onClick = onLogoutClick

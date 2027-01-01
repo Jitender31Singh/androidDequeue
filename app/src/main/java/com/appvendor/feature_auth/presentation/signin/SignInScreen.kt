@@ -57,12 +57,8 @@ fun SignInScreen(
         }
     }
 
-    val rememberMe by viewModel.rememberMe.collectAsStateWithLifecycle(initialValue = false)
-
     SignInContent(
         state = state,
-        rememberMe = rememberMe,
-        onRememberMeChanged = viewModel::onRememberMeChanged,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
         onSignIn = viewModel::onSignIn,
@@ -73,8 +69,6 @@ fun SignInScreen(
 @Composable
 private fun SignInContent(
     state: SignInState,
-    rememberMe: Boolean,
-    onRememberMeChanged: (Boolean) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSignIn: () -> Unit,
@@ -216,29 +210,25 @@ private fun SignInContent(
                     )
                 }
                 
-                // Action Row: Remember me
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
-                ) {
-                    Checkbox(
-                        checked = rememberMe,
-                        onCheckedChange = onRememberMeChanged,
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = MaterialTheme.colorScheme.primary,
-                            uncheckedColor = Color(0xFFCBD5E1)
-                        ),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Remember me",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF475569)
-                    )
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Inline error banner (e.g. role restriction or invalid credentials)
+                AnimatedVisibility(visible = !state.error.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 16.dp)
+                    ) {
+                        Text(
+                            text = state.error.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
                 }
 
                 // Primary Button
@@ -279,8 +269,6 @@ fun SignInScreenPreview() {
     MaterialTheme {
         SignInContent(
             state = SignInState(),
-            rememberMe = false,
-            onRememberMeChanged = {},
             onEmailChange = {},
             onPasswordChange = {},
             onSignIn = {},

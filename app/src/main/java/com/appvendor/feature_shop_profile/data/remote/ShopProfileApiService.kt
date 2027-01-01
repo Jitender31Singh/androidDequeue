@@ -12,7 +12,7 @@ interface ShopProfileApiService {
     @PUT("api/v1/vendors/me")
     suspend fun updateVendorDetails(@Body request: UpdateVendorRequestDto): ApiResponse<VendorResponseDto>
 
-    @PATCH("api/v1/vendors/me/status")
+    @PUT("api/v1/vendors/status")
     suspend fun updateShopStatus(@Body request: ShopStatusRequestDto): ApiResponse<String>
 
     @GET("api/v1/profile")

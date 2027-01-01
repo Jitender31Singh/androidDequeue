@@ -32,11 +32,20 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideAuthInterceptor(userPreferences: com.appvendor.core.datastore.UserPreferences): AuthInterceptor {
-        return AuthInterceptor {
-            runBlocking {
-                userPreferences.userToken.firstOrNull()
+        return AuthInterceptor(
+            getToken = {
+                runBlocking {
+                    userPreferences.userToken.firstOrNull()
+                }
+            },
+            onUnauthorized = {
+                runBlocking {
+                    if (!userPreferences.userToken.firstOrNull().isNullOrEmpty()) {
+                        userPreferences.clearSession()
+                    }
+                }
             }
-        }
+        )
     }
 
     @Provides

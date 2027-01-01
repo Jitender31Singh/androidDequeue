@@ -6,12 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -28,8 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.appvendor.core.utils.TimeUtils
-import com.appvendor.feature_dashboard.data.remote.dto.OrderSummary
-import com.appvendor.feature_dashboard.data.remote.dto.TodayStats
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,13 +65,15 @@ fun DashboardScreen(
                 }
 
                 item {
-                    StatisticsGrid(stats = data.todayStats)
+                    StatisticsGrid(state = state)
                 }
 
                 item {
                     LiveQueueSection(
                         currentlyServing = data.currentlyServing,
-                        recentOrders = data.recentOrders,
+                        activeOrders = state.activeOrders,
+                        isCustomMode = state.workflowMode == com.appvendor.feature_workflow.domain.model.WorkflowMode.CUSTOM,
+                        workflowStatuses = state.workflowStatuses,
                         onViewAllClick = onViewAllOrdersClick
                     )
                 }
@@ -85,14 +83,26 @@ fun DashboardScreen(
                 }
 
                 item {
-                    val filteredOrders = if (state.orderVisibilityStatuses.isNotEmpty()) {
-                        data.recentOrders.filter { state.orderVisibilityStatuses.contains(it.status.uppercase()) }
-                    } else {
-                        data.recentOrders
-                    }
+                    val isCustom = state.workflowMode == com.appvendor.feature_workflow.domain.model.WorkflowMode.CUSTOM
+                    val filteredOrders = state.activeOrders.filter { order ->
+                        if (isCustom) {
+                            val customId = order.customStatusId?.trim()?.takeIf { it.isNotEmpty() } ?: return@filter false
+                            val status = state.workflowStatuses.find { it.id.equals(customId, ignoreCase = true) }
+                            if (status?.visibleToRoleIds?.isNotEmpty() == true) {
+                                status.visibleToRoleIds.any { it in state.userRoleIds }
+                            } else true
+                        } else {
+                            if (state.orderVisibilityStatuses.isNotEmpty()) {
+                                state.orderVisibilityStatuses.contains(order.status.name)
+                            } else true
+                        }
+                    }.sortedByDescending { it.createdAt }
+
                     RecentOrdersSection(
                         orders = filteredOrders,
                         userRoles = state.userRoles,
+                        isCustomMode = isCustom,
+                        workflowStatuses = state.workflowStatuses,
                         onViewAllClick = onViewAllOrdersClick
                     )
                 }
@@ -142,35 +152,88 @@ private fun HeaderSection(userName: String?) {
 }
 
 @Composable
-private fun StatisticsGrid(stats: TodayStats) {
+private fun StatisticsGrid(state: DashboardState) {
+    val isCustom = state.workflowMode == com.appvendor.feature_workflow.domain.model.WorkflowMode.CUSTOM
+
+    val visibleOrders = state.activeOrders.filter { order ->
+        if (isCustom) {
+            val customId = order.customStatusId?.trim()?.takeIf { it.isNotEmpty() } ?: return@filter false
+            val status = state.workflowStatuses.find { it.id.equals(customId, ignoreCase = true) }
+            if (status?.visibleToRoleIds?.isNotEmpty() == true) {
+                status.visibleToRoleIds.any { it in state.userRoleIds }
+            } else true
+        } else {
+            if (state.orderVisibilityStatuses.isNotEmpty()) {
+                state.orderVisibilityStatuses.contains(order.status.name)
+            } else true
+        }
+    }
+
+    val totalVisible = visibleOrders.size
+
+    val cards = mutableListOf<Pair<String, Int>>()
+
+    if (isCustom) {
+        val nonTerminalStatuses = state.workflowStatuses.filter { !it.terminal && it.systemBucket != "CANCELLED" }
+        val userStatuses = nonTerminalStatuses.filter {
+            it.visibleToRoleIds.isEmpty() || it.visibleToRoleIds.any { role -> role in state.userRoleIds }
+        }
+        
+        userStatuses.forEach { status ->
+            val count = visibleOrders.count { it.customStatusId == status.id }
+            cards.add(status.label to count)
+        }
+    } else {
+        val statuses = listOf("PENDING" to "Pending", "ACCEPTED" to "Accepted", "PREPARING" to "Preparing", "READY" to "Ready")
+        statuses.forEach { (statusCode, label) ->
+            if (state.orderVisibilityStatuses.isEmpty() || state.orderVisibilityStatuses.contains(statusCode)) {
+                val count = visibleOrders.count { it.status.name == statusCode }
+                cards.add(label to count)
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StatisticCard(
-                label = "Total Orders",
-                value = stats.totalOrders.toString(),
+                label = "Total Active",
+                value = totalVisible.toString(),
                 icon = Icons.Default.ReceiptLong,
                 modifier = Modifier.weight(1f)
             )
-            StatisticCard(
-                label = "Pending",
-                value = stats.pendingOrders.toString(),
-                icon = Icons.Default.PendingActions,
-                modifier = Modifier.weight(1f)
-            )
+            if (cards.isNotEmpty()) {
+                val firstCard = cards.removeAt(0)
+                StatisticCard(
+                    label = firstCard.first,
+                    value = firstCard.second.toString(),
+                    icon = Icons.Default.Dashboard,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            StatisticCard(
-                label = "Preparing",
-                value = stats.preparingOrders.toString(),
-                icon = Icons.Default.SoupKitchen,
-                modifier = Modifier.weight(1f)
-            )
-            StatisticCard(
-                label = "Ready",
-                value = stats.readyOrders.toString(),
-                icon = Icons.Default.TaskAlt,
-                modifier = Modifier.weight(1f)
-            )
+        
+        val chunkedCards = cards.chunked(2)
+        chunkedCards.forEach { rowCards ->
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                StatisticCard(
+                    label = rowCards[0].first,
+                    value = rowCards[0].second.toString(),
+                    icon = Icons.Default.Dashboard,
+                    modifier = Modifier.weight(1f)
+                )
+                if (rowCards.size > 1) {
+                    StatisticCard(
+                        label = rowCards[1].first,
+                        value = rowCards[1].second.toString(),
+                        icon = Icons.Default.Dashboard,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -230,12 +293,33 @@ private fun StatisticCard(
 @Composable
 private fun LiveQueueSection(
     currentlyServing: String?,
-    recentOrders: List<OrderSummary>,
+    activeOrders: List<com.appvendor.feature_orders.domain.model.OrderSummary>,
+    isCustomMode: Boolean,
+    workflowStatuses: List<com.appvendor.feature_workflow.domain.model.WorkflowStatus>,
     onViewAllClick: () -> Unit
 ) {
-    val nextOrder = recentOrders.firstOrNull { it.status.equals("PENDING", ignoreCase = true) || it.status.equals("ACCEPTED", ignoreCase = true) }
-    val preparingOrder = recentOrders.firstOrNull { it.status.equals("PREPARING", ignoreCase = true) }
-    val servingOrder = recentOrders.firstOrNull { it.queueNumber == currentlyServing }
+    val nextOrder: com.appvendor.feature_orders.domain.model.OrderSummary?
+    val preparingOrder: com.appvendor.feature_orders.domain.model.OrderSummary?
+    
+    var nextTitle = "Next"
+    var preparingTitle = "Preparing"
+    
+    if (isCustomMode) {
+        val statuses = workflowStatuses.filter { !it.terminal }
+        val firstStatus = statuses.getOrNull(0)
+        val secondStatus = statuses.getOrNull(1)
+        
+        nextOrder = if (firstStatus != null) activeOrders.firstOrNull { it.customStatusId == firstStatus.id } else null
+        preparingOrder = if (secondStatus != null) activeOrders.firstOrNull { it.customStatusId == secondStatus.id } else null
+        
+        if (firstStatus != null) nextTitle = firstStatus.label
+        if (secondStatus != null) preparingTitle = secondStatus.label
+    } else {
+        nextOrder = activeOrders.firstOrNull { it.status.name == "PENDING" || it.status.name == "ACCEPTED" }
+        preparingOrder = activeOrders.firstOrNull { it.status.name == "PREPARING" }
+    }
+    
+    val servingOrder = activeOrders.firstOrNull { it.queueNumber == currentlyServing }
 
     Column {
         SectionHeader(title = "Live Queue", onActionClick = onViewAllClick)
@@ -267,7 +351,7 @@ private fun LiveQueueSection(
                 )
                 
                 QueuePipelineStep(
-                    title = "Next",
+                    title = nextTitle,
                     queueId = nextOrder?.queueNumber ?: "--",
                     itemCount = nextOrder?.itemCount,
                     isHighlighted = false,
@@ -282,7 +366,7 @@ private fun LiveQueueSection(
                 )
                 
                 QueuePipelineStep(
-                    title = "Preparing",
+                    title = preparingTitle,
                     queueId = preparingOrder?.queueNumber ?: "--",
                     itemCount = preparingOrder?.itemCount,
                     isHighlighted = false,
@@ -390,7 +474,13 @@ private fun AverageWaitTimeCard(waitTime: Int) {
 }
 
 @Composable
-private fun RecentOrdersSection(orders: List<OrderSummary>, userRoles: Set<String>, onViewAllClick: () -> Unit) {
+private fun RecentOrdersSection(
+    orders: List<com.appvendor.feature_orders.domain.model.OrderSummary>,
+    userRoles: Set<String>,
+    isCustomMode: Boolean,
+    workflowStatuses: List<com.appvendor.feature_workflow.domain.model.WorkflowStatus>,
+    onViewAllClick: () -> Unit
+) {
     Column {
         SectionHeader(title = "Recent Orders", onActionClick = onViewAllClick)
 
@@ -414,7 +504,12 @@ private fun RecentOrdersSection(orders: List<OrderSummary>, userRoles: Set<Strin
             ) {
                 Column {
                     orders.take(5).forEachIndexed { index, order ->
-                        RecentOrderRow(order = order, userRoles = userRoles)
+                        RecentOrderRow(
+                            order = order,
+                            userRoles = userRoles,
+                            isCustomMode = isCustomMode,
+                            workflowStatuses = workflowStatuses
+                        )
                         if (index < orders.take(5).size - 1) {
                             HorizontalDivider(color = Color(0xFFF1F5F9), modifier = Modifier.padding(horizontal = 16.dp))
                         }
@@ -428,14 +523,32 @@ private fun RecentOrdersSection(orders: List<OrderSummary>, userRoles: Set<Strin
 private data class OrderStatusUi(val icon: ImageVector, val iconColor: Color, val iconBg: Color, val chipBg: Color, val chipText: Color)
 
 @Composable
-private fun RecentOrderRow(order: OrderSummary, userRoles: Set<String>) {
-    val ui = when (order.status.uppercase()) {
-        "COMPLETED" -> OrderStatusUi(Icons.Default.CheckCircle, Color(0xFF475569), Color(0xFFF1F5F9), Color(0xFFF1F5F9), Color(0xFF475569))
-        "READY" -> OrderStatusUi(Icons.Default.TaskAlt, Color(0xFF059669), Color(0xFFD1FAE5), Color(0xFFD1FAE5), Color(0xFF059669))
-        "PREPARING" -> OrderStatusUi(Icons.Default.SoupKitchen, Color(0xFF4F46E5), Color(0xFFE0E7FF), Color(0xFFE0E7FF), Color(0xFF4F46E5))
-        "ACCEPTED" -> OrderStatusUi(Icons.Default.ThumbUpAlt, Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFFE0F2FE), Color(0xFF0284C7))
-        "PENDING" -> OrderStatusUi(Icons.Default.Schedule, Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFFEF3C7), Color(0xFFD97706))
-        else -> OrderStatusUi(Icons.Default.Receipt, Color(0xFF64748B), Color(0xFFF8FAFC), Color(0xFFF1F5F9), Color(0xFF475569))
+private fun RecentOrderRow(
+    order: com.appvendor.feature_orders.domain.model.OrderSummary,
+    userRoles: Set<String>,
+    isCustomMode: Boolean,
+    workflowStatuses: List<com.appvendor.feature_workflow.domain.model.WorkflowStatus>
+) {
+    val wfStatus = if (isCustomMode) workflowStatuses.find { it.id == order.customStatusId } else null
+
+    val ui = if (isCustomMode) {
+        val statusColor = runCatching { Color(android.graphics.Color.parseColor(wfStatus?.color ?: "#6B7280")) }.getOrDefault(Color(0xFF6B7280))
+        OrderStatusUi(Icons.Default.Dashboard, statusColor, statusColor.copy(alpha = 0.1f), statusColor.copy(alpha = 0.1f), statusColor)
+    } else {
+        when (order.status.name) {
+            "COMPLETED" -> OrderStatusUi(Icons.Default.CheckCircle, Color(0xFF475569), Color(0xFFF1F5F9), Color(0xFFF1F5F9), Color(0xFF475569))
+            "READY" -> OrderStatusUi(Icons.Default.TaskAlt, Color(0xFF059669), Color(0xFFD1FAE5), Color(0xFFD1FAE5), Color(0xFF059669))
+            "PREPARING" -> OrderStatusUi(Icons.Default.SoupKitchen, Color(0xFF4F46E5), Color(0xFFE0E7FF), Color(0xFFE0E7FF), Color(0xFF4F46E5))
+            "ACCEPTED" -> OrderStatusUi(Icons.Default.ThumbUpAlt, Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFFE0F2FE), Color(0xFF0284C7))
+            "PENDING" -> OrderStatusUi(Icons.Default.Schedule, Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFFEF3C7), Color(0xFFD97706))
+            else -> OrderStatusUi(Icons.Default.Receipt, Color(0xFF64748B), Color(0xFFF8FAFC), Color(0xFFF1F5F9), Color(0xFF475569))
+        }
+    }
+
+    val statusLabel = if (isCustomMode) {
+        wfStatus?.label ?: order.customStatusLabel ?: order.status.name
+    } else {
+        order.status.name
     }
 
     Row(
@@ -473,7 +586,7 @@ private fun RecentOrderRow(order: OrderSummary, userRoles: Set<String>) {
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = order.status.uppercase(),
+                        text = statusLabel.uppercase(),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                         color = ui.chipText
                     )

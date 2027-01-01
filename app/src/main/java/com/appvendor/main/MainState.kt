@@ -8,5 +8,7 @@ data class MainState(
     val logoUrl: String? = null,
     val isLoading: Boolean = false,
     val userPermissions: Set<String> = emptySet(),
-    val userRoles: Set<String> = emptySet()
+    val userRoles: Set<String> = emptySet(),
+    val tableConfigEnabled: Boolean = false,
+    val vendorCode: String? = null
 )

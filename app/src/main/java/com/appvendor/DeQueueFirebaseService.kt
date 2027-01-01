@@ -1,19 +1,33 @@
 package com.appvendor
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
-import android.media.RingtoneManager
-import androidx.core.app.NotificationCompat
-import com.appvendor.core.utils.Constants
+import android.util.Log
+import com.appvendor.core.datastore.UserPreferences
+import com.appvendor.core.notifications.NotificationHelper
+import com.appvendor.core.notifications.NotificationSoundType
+import com.appvendor.core.notifications.OrderNotificationPolicy
+import com.appvendor.feature_workflow.domain.WorkflowStateLoader
+import com.appvendor.feature_workflow.domain.cache.WorkflowCache
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.runBlocking
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class DeQueueFirebaseService : FirebaseMessagingService() {
+
+    @Inject
+    lateinit var notificationHelper: NotificationHelper
+
+    @Inject
+    lateinit var userPreferences: UserPreferences
+
+    @Inject
+    lateinit var workflowCache: WorkflowCache
+
+    @Inject
+    lateinit var workflowStateLoader: WorkflowStateLoader
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
@@ -26,90 +40,109 @@ class DeQueueFirebaseService : FirebaseMessagingService() {
         // Extract the data payload sent from our Spring Boot backend
         val data = message.data
         if (data.isNotEmpty()) {
-            val type = data["type"] // e.g., "ORDER_UPDATE"
-            val orderId = data["orderId"]
-            val status = data["status"] // e.g., "PREPARING", "READY", "PENDING"
-            val queueNumber = data["queueNumber"] ?: ""
+            fun firstValue(vararg keys: String): String? =
+                keys.firstNotNullOfOrNull { key ->
+                    data[key]?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                }
 
-            // Display sound only for pending orders
-            val isPending = status != null && status.equals("PENDING", ignoreCase = true)
-            // Display sound only for pending orders
-            if (isPending) {
-                playNotificationSound()
-            }
+            val type = firstValue("type") ?: "ORDER_UPDATE"
+            val eventType = firstValue("eventType") ?: ""
+            val orderId = firstValue("orderId", "id")
+            val status = firstValue("status", "orderStatus", "newStatus", "toStatus", "currentStatus", "updatedStatus") ?: ""
+            val queueNumber = firstValue("queueNumber", "orderNumber") ?: ""
+            val tableNumber = firstValue("tableNumber", "tableName") ?: ""
 
-            val title = if (isPending) "New Order" else "Order Update"
-            val body = if (isPending) 
-                "You have received a new pending order (Order $queueNumber)."
-            else 
-                "Order $queueNumber is now $status!"
+            when (type) {
+                "WAITER_CALLED" -> {
+                    val title = "Waiter Called"
+                    val body = buildString {
+                        if (tableNumber.isNotBlank()) append("Table $tableNumber") else append("A table")
+                        if (queueNumber.isNotBlank()) append(" (Order #$queueNumber)")
+                        append(" is calling a waiter!")
+                    }
+                    val dedupKey = "WAITER_CALLED:${orderId ?: ""}:$tableNumber:$queueNumber"
+                    notificationHelper.notifyEvent(
+                        dedupKey = dedupKey,
+                        notificationId = dedupKey.hashCode(),
+                        title = title,
+                        body = body,
+                        orderId = orderId,
+                        soundType = NotificationSoundType.WAITER_CALL
+                    )
+                }
+                "ORDER_SESSION_UPDATE" -> {
+                    if (eventType == "BILL_REQUESTED") {
+                        val billNumber = data["billNumber"] ?: ""
+                        val dueAmount = data["dueAmount"] ?: ""
+                        val title = "Bill Requested"
+                        val body = "Bill${if (billNumber.isNotBlank()) " #$billNumber" else ""} requested" +
+                            if (dueAmount.isNotBlank()) " (Due: ₹$dueAmount)" else ""
+                        val dedupKey = "BILL_REQUESTED:${orderId ?: ""}:$billNumber"
+                        notificationHelper.notifyEvent(
+                            dedupKey = dedupKey,
+                            notificationId = dedupKey.hashCode(),
+                            title = title,
+                            body = body,
+                            orderId = orderId,
+                            soundType = NotificationSoundType.NONE
+                        )
+                    }
+                }
+                else -> {
+                    val customStatusId = firstValue(
+                        "customStatusId", "customToStatusId", "newCustomStatusId", "toCustomStatusId", "statusId", "toStatusId"
+                    )
+                    val customStatusLabel = firstValue(
+                        "customStatusLabel", "customToStatusLabel", "newCustomStatusLabel", "toCustomStatusLabel"
+                    )
 
-            showNotification(title, body, orderId, isPending)
-        }
-    }
+                    val (roles, roleIds, visibilityStatuses) = runBlocking {
+                        if (workflowCache.workflow == null) {
+                            val mode = userPreferences.workflowMode.firstOrNull() ?: "DEFAULT"
+                            val json = userPreferences.workflowJson.firstOrNull()
+                            workflowStateLoader.loadFromPersistedData(mode, json)
+                        }
+                        Triple(
+                            userPreferences.userRoles.firstOrNull() ?: emptySet(),
+                            userPreferences.userRoleIds.firstOrNull() ?: emptySet(),
+                            userPreferences.orderVisibilityStatuses.firstOrNull() ?: emptySet()
+                        )
+                    }
 
-    private fun showNotification(title: String, body: String, orderId: String?, isPending: Boolean) {
-        val channelId = Constants.NOTIFICATION_CHANNEL_ID
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    val decision = OrderNotificationPolicy.resolveOrderNotification(
+                        workflowMode = workflowCache.mode,
+                        workflowStatuses = workflowCache.sortedStatuses,
+                        orderVisibilityStatuses = visibilityStatuses,
+                        userRoles = roles,
+                        userRoleIds = roleIds,
+                        type = type,
+                        eventType = eventType,
+                        orderId = orderId,
+                        queueNumber = queueNumber,
+                        status = status,
+                        customStatusId = customStatusId,
+                        customStatusLabel = customStatusLabel
+                    )
 
-        // Create Notification Channel for Android O and above
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, Constants.NOTIFICATION_CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH
-            )
-            notificationManager.createNotificationChannel(channel)
-        }
+                    Log.i(
+                        "OrderNotify",
+                        "FCM data=$data mode=${workflowCache.mode} roles=$roles roleIds=$roleIds " +
+                            "visibility=$visibilityStatuses resolvedStatus='$status' customStatusId=$customStatusId " +
+                            "-> ${decision?.let { "${it.title} (${it.soundType})" } ?: "SUPPRESSED"}"
+                    )
 
-        val intent = android.content.Intent(this, MainActivity::class.java).apply {
-            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (orderId != null) {
-                action = android.content.Intent.ACTION_VIEW
-                data = android.net.Uri.parse("appvendor://order_detail/$orderId")
-            }
-        }
-        val pendingIntent = android.app.PendingIntent.getActivity(
-            this, 
-            0, 
-            intent, 
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-        )
+                    if (decision == null) return
 
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.app_icon) // Using the app icon
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            
-        // If it's a pending order, we only want the custom alarm sound to play, not the default ding dong.
-        if (isPending) {
-            builder.setSilent(true)
-        }
-
-        val notification = builder.build()
-
-        // Use a unique ID (or hash the orderId) so multiple notifications stack properly
-        val notificationId = orderId?.hashCode() ?: System.currentTimeMillis().toInt()
-        notificationManager.notify(notificationId, notification)
-    }
-
-    private fun playNotificationSound() {
-        try {
-            // Using TYPE_ALARM for a louder sound
-            val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            val r = RingtoneManager.getRingtone(applicationContext, notificationUri)
-            r.play()
-
-            // Stop the alarm after 4 seconds
-            CoroutineScope(Dispatchers.Main).launch {
-                delay(4000)
-                if (r.isPlaying) {
-                    r.stop()
+                    notificationHelper.notifyEvent(
+                        dedupKey = decision.dedupKey,
+                        notificationId = (orderId ?: decision.dedupKey).hashCode(),
+                        title = decision.title,
+                        body = decision.body,
+                        orderId = orderId,
+                        soundType = decision.soundType
+                    )
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 }

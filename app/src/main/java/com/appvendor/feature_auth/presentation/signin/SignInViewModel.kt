@@ -20,43 +20,20 @@ import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import dagger.hilt.android.qualifiers.ApplicationContext
 
-import com.appvendor.core.datastore.UserPreferences
 import com.appvendor.feature_auth.data.remote.AuthApiService
 import com.appvendor.feature_auth.data.remote.dto.DeviceRegistrationRequest
 import com.google.firebase.messaging.FirebaseMessaging
-import kotlinx.coroutines.flow.firstOrNull
 
 @HiltViewModel
 @SuppressLint("HardwareIds")
 class SignInViewModel @Inject constructor(
     private val signInUseCase: SignInUseCase,
-    private val userPreferences: UserPreferences,
     private val authApiService: AuthApiService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SignInState())
     val state = _state.asStateFlow()
-    
-    val rememberMe = userPreferences.rememberMe
-
-    init {
-        viewModelScope.launch {
-            val isRememberMe = userPreferences.rememberMe.firstOrNull() ?: false
-            if (isRememberMe) {
-                val savedEmail = userPreferences.savedEmail.firstOrNull()
-                if (!savedEmail.isNullOrBlank()) {
-                    _state.update { it.copy(email = savedEmail) }
-                }
-            }
-        }
-    }
-    
-    fun onRememberMeChanged(remember: Boolean) {
-        viewModelScope.launch {
-            userPreferences.setRememberMe(remember, if (remember) _state.value.email else null)
-        }
-    }
 
     fun onEmailChange(email: String) {
         _state.update { it.copy(email = email, emailError = null, error = null) }
@@ -84,10 +61,6 @@ class SignInViewModel @Inject constructor(
                     is ApiResult.Success -> {
                         when (result.data) {
                             is AuthResult.Success -> {
-                                val isRemember = userPreferences.rememberMe.firstOrNull() ?: false
-                                if (isRemember) {
-                                    userPreferences.setRememberMe(true, _state.value.email)
-                                }
                                 registerDeviceForFCM()
                                 _state.update { it.copy(isLoading = false, isSuccess = true) }
                             }

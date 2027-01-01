@@ -7,14 +7,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TableRestaurant
+import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TableRestaurant
+import com.appvendor.feature_auth.domain.model.AppRolePolicy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,8 @@ data class NavigationItem(
 fun CardNavigationBar(
     currentRoute: String,
     userPermissions: Set<String>,
+    userRoles: Set<String> = emptySet(),
+    tableConfigEnabled: Boolean = false,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -55,13 +58,13 @@ fun CardNavigationBar(
         if (userPermissions.contains("order.view")) {
             add(NavigationItem("Orders", Icons.Filled.Receipt, Icons.Outlined.Receipt, Routes.Orders::class.qualifiedName ?: ""))
         }
-        
-        if (userPermissions.contains("report.view")) {
-            add(NavigationItem("Analytics", Icons.Filled.BarChart, Icons.Outlined.BarChart, Routes.Reports::class.qualifiedName ?: ""))
+
+        if (tableConfigEnabled && !AppRolePolicy.isKitchen(userRoles)) {
+            add(NavigationItem("Tables", Icons.Filled.TableRestaurant, Icons.Outlined.TableRestaurant, Routes.Tables::class.qualifiedName ?: ""))
         }
-        
-        if (userPermissions.contains("menu.view") || userPermissions.contains("staff.view")) {
-            add(NavigationItem("Settings", Icons.Filled.Settings, Icons.Outlined.Settings, Routes.Settings::class.qualifiedName ?: ""))
+
+        if (AppRolePolicy.canCreateOrder(userRoles)) {
+            add(NavigationItem("POS", Icons.Filled.AddShoppingCart, Icons.Outlined.AddShoppingCart, "pos"))
         }
     }
 

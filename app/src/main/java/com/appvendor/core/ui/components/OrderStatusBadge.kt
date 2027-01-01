@@ -28,6 +28,7 @@ fun OrderStatusBadge(
         OrderStatus.READY -> Color(0xFFFF6B00) to Color(0xFFFFFFFF) // Primary Orange Solid
         OrderStatus.COMPLETED -> Color(0xFFF8FAFC) to Color(0xFF94A3B8) // Muted Silver
         OrderStatus.CANCELLED -> Color(0xFFFEF2F2) to Color(0xFF991B1B) // Red Tint
+        OrderStatus.IN_PROGRESS -> Color(0xFFFFEDD5) to Color(0xFFC2410C) // Orange Tint
     }
 
     Box(

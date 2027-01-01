@@ -36,10 +36,13 @@ data class UserDto(
     val shopName: String,
     val phone: String? = null,
     val vendorId: String,
+    val vendorCode: String? = null,
     val roleIds: List<String>? = null,
     val roleNames: List<String>? = null,
     val effectivePermissions: List<String>? = null,
-    val orderVisibilityStatuses: List<String>? = null
+    val orderVisibilityStatuses: List<String>? = null,
+    val departmentIds: List<String>? = null,
+    val tableConfigEnabled: Boolean? = null
 )
 
 fun UserDto.toDomain(): User {
@@ -50,15 +53,20 @@ fun UserDto.toDomain(): User {
         shopName = shopName,
         phone = phone,
         vendorId = vendorId,
-        roles = roleNames ?: roleIds ?: emptyList(),
+        vendorCode = vendorCode,
+        roles = roleNames ?: emptyList(),
+        roleIds = roleIds ?: emptyList(),
         permissions = effectivePermissions ?: emptyList(),
-        orderVisibilityStatuses = orderVisibilityStatuses ?: emptyList()
+        orderVisibilityStatuses = orderVisibilityStatuses ?: emptyList(),
+        departmentIds = departmentIds ?: emptyList(),
+        tableConfigEnabled = tableConfigEnabled ?: false
     )
 }
 
 data class PermissionsResponseData(
     val userId: String,
     val roles: List<String>?,
+    val roleIds: List<String>? = null,
     val permissions: List<String>?,
     val orderVisibilityStatuses: List<String>?
 )

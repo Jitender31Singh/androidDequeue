@@ -38,6 +38,12 @@ sealed class Routes {
     data object Orders : Routes()
 
     @Serializable
+    data object Tables : Routes()
+
+    @Serializable
+    data class Pos(val tableId: String? = null, val tableNumber: String? = null) : Routes()
+
+    @Serializable
     data class OrderDetail(val orderId: String) : Routes()
 
     @Serializable

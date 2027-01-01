@@ -26,7 +26,8 @@ data class VendorResponseDto(
     val banner: String? = null,
     val address: AddressDto? = null,
     val businessHours: List<BusinessHourDto>? = null,
-    val shopStatus: String = "CLOSED"
+    val shopStatus: String = "CLOSED",
+    val tableConfigEnabled: Boolean? = null
 )
 
 data class UpdateVendorRequestDto(

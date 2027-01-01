@@ -18,21 +18,58 @@ import javax.inject.Inject
 
 import com.appvendor.core.network.safeApiCall
 import com.appvendor.core.network.ApiResult
+import com.appvendor.feature_auth.data.remote.AuthApiService
+import com.appvendor.feature_auth.data.remote.dto.RefreshTokenRequest
+import com.appvendor.feature_auth.domain.model.AppRolePolicy
 import com.appvendor.feature_dashboard.data.remote.VendorApiService
 import com.appvendor.feature_dashboard.data.remote.UpdateShopStatusRequest
-import com.appvendor.feature_auth.data.remote.AuthApiService
+import com.appvendor.feature_shop_profile.data.remote.ShopProfileApiService
+import com.appvendor.feature_workflow.domain.cache.WorkflowCache
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.flow.firstOrNull
 
 @HiltViewModel
 @SuppressLint("HardwareIds")
 class MainViewModel @Inject constructor(
     private val userPreferences: UserPreferences,
     private val vendorApi: VendorApiService,
+    private val shopProfileApi: ShopProfileApiService,
     private val authApiService: AuthApiService,
+    private val workflowCache: WorkflowCache,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _isBusinessActive = MutableStateFlow(false)
+
+    init {
+        bootstrapVendorState()
+        enforceStaffRole()
+    }
+
+    private fun enforceStaffRole() {
+        viewModelScope.launch {
+            userPreferences.userRoles.collect { roles ->
+                if (roles.isNotEmpty() && !AppRolePolicy.isAllowedStaffRole(roles)) {
+                    logout()
+                }
+            }
+        }
+    }
+
+    private fun bootstrapVendorState() {
+        viewModelScope.launch {
+            when (val res = safeApiCall { shopProfileApi.getVendorDetails() }) {
+                is ApiResult.Success -> {
+                    val vendor = res.data.data ?: return@launch
+                    _isBusinessActive.value = vendor.shopStatus.equals("OPEN", ignoreCase = true)
+                    vendor.vendorCode?.let { userPreferences.setVendorCode(it) }
+                    vendor.tableConfigEnabled?.let { userPreferences.setTableConfigEnabled(it) }
+                    vendor.logo?.let { userPreferences.setLogoUrl(it) }
+                }
+                else -> {}
+            }
+        }
+    }
 
     val state: StateFlow<MainState> = combine(
         userPreferences.userShopName,
@@ -41,7 +78,9 @@ class MainViewModel @Inject constructor(
         userPreferences.userEmail,
         userPreferences.logoUrl,
         userPreferences.userPermissions,
-        userPreferences.userRoles
+        userPreferences.userRoles,
+        userPreferences.tableConfigEnabled,
+        userPreferences.userVendorCode
     ) { args: Array<Any?> ->
         @Suppress("UNCHECKED_CAST")
         MainState(
@@ -52,6 +91,8 @@ class MainViewModel @Inject constructor(
             logoUrl = args[4] as String?,
             userPermissions = args[5] as Set<String>,
             userRoles = args[6] as Set<String>,
+            tableConfigEnabled = args[7] as? Boolean ?: false,
+            vendorCode = args[8] as? String,
             isLoading = false
         )
     }.stateIn(
@@ -62,7 +103,7 @@ class MainViewModel @Inject constructor(
 
     fun toggleBusinessActive() {
         val newStatus = !_isBusinessActive.value
-        val statusString = if (newStatus) "OPEN" else "CLOSED"
+        val statusString = if (newStatus) "OPEN" else "PAUSED"
         
         viewModelScope.launch {
             // Optimistically update UI
@@ -79,16 +120,23 @@ class MainViewModel @Inject constructor(
     fun logout() {
         val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
         viewModelScope.launch {
-            try {
-                authApiService.unregisterDevice(deviceId)
-                // Optionally delete FCM token if we don't want old tokens hanging around
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    FirebaseMessaging.getInstance().deleteToken()
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            val savedRefreshToken = userPreferences.refreshToken.firstOrNull()
+            // Clear session immediately so AppNavigation navigates to SignIn right away
+            workflowCache.clear()
             userPreferences.clearSession()
+
+            // Perform network cleanup in an independent scope so navigation clearing this ViewModel doesn't cancel it
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                try {
+                    if (!savedRefreshToken.isNullOrBlank()) {
+                        authApiService.logout(RefreshTokenRequest(savedRefreshToken))
+                    }
+                    authApiService.unregisterDevice(deviceId)
+                    FirebaseMessaging.getInstance().deleteToken()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
         }
     }
 }

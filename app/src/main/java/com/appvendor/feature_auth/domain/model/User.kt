@@ -10,7 +10,11 @@ data class User(
     val shopName: String,
     val phone: String? = null,
     val vendorId: String,
-    val roles: List<String> = emptyList(),
+    val vendorCode: String? = null,
+    val roles: List<String> = emptyList(), // Maps to roleNames
+    val roleIds: List<String> = emptyList(), // Raw MongoDB Object IDs
     val permissions: List<String> = emptyList(),
-    val orderVisibilityStatuses: List<String> = emptyList()
+    val orderVisibilityStatuses: List<String> = emptyList(),
+    val departmentIds: List<String> = emptyList(),
+    val tableConfigEnabled: Boolean = false
 )
